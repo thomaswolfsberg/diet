@@ -670,8 +670,8 @@
       <details>
         <summary>Avancerede indstillinger</summary>
         <div class="form-grid" style="margin-top:8px">
-          <label class="field">Protein (g pr. kg kropsvægt)<input type="number" name="proteinPerKg" min="0.8" max="3" step="0.1" value="${v.proteinPerKg}"></label>
-          <label class="field">Fedt (% af energi)<input type="number" name="fatPct" min="15" max="50" step="1" value="${v.fatPct}"></label>
+          <label class="field">Protein (g pr. kg kropsvægt)<input type="number" name="proteinPerKg" step="any" value="${v.proteinPerKg}"></label>
+          <label class="field">Fedt (% af energi)<input type="number" name="fatPct" step="any" value="${v.fatPct}"></label>
           <label class="field">Eget kaloriemål (tom = automatisk)<input type="number" name="kcalOverride" min="800" max="6000" step="10" value="${v.kcalOverride ?? ''}"></label>
           <label class="field">Eget vandmål i ml (tom = automatisk)<input type="number" name="waterOverride" min="500" max="6000" step="100" value="${v.waterOverride ?? ''}"></label>
           <label class="field full">Træning i dagsmålet
@@ -703,8 +703,8 @@
       goal: f.get('goal'),
       rate: Number(f.get('rate')),
       targetWeight: num(f.get('targetWeight')),
-      proteinPerKg: num(f.get('proteinPerKg')) || 1.8,
-      fatPct: num(f.get('fatPct')) || 30,
+      proteinPerKg: num(f.get('proteinPerKg')) ?? 1.8,
+      fatPct: num(f.get('fatPct')) ?? 30,
       kcalOverride: num(f.get('kcalOverride')),
       waterOverride: num(f.get('waterOverride')),
       exerciseMode: f.get('exerciseMode') || 'ignore'

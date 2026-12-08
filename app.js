@@ -1114,7 +1114,9 @@
       <video id="vid" playsinline muted style="width:100%;border-radius:12px;margin-top:8px;display:none"></video>
       <div id="bcMsg" style="margin-top:8px"></div>`;
     const msg = $('#bcMsg', pane);
-    let stream = null, stop = false;
+    // Hver scanning får sit eget nummer. Stoppes kameraet, eller startes en ny scanning,
+    // skifter nummeret, så en gammel scanning eller et kamera, der først starter senere, stoppes.
+    let stream = null, session = 0;
     const lookup = async code => {
       code = String(code).replace(/\D/g, '');
       if (code.length < 8) { msg.innerHTML = '<div class="warn-box">Stregkoden skal være mindst 8 cifre.</div>'; return; }
@@ -1132,15 +1134,19 @@
     $('#code', pane).addEventListener('keydown', e => { if (e.key === 'Enter') lookup(e.target.value); });
     if (hasDetector) {
       $('#camBtn', pane).addEventListener('click', async () => {
+        cleanup();
+        const my = session;
         try {
           const detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
-          stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          if (my !== session) { s.getTracks().forEach(t => t.stop()); return; }
+          stream = s;
           const vid = $('#vid', pane);
           vid.srcObject = stream; vid.style.display = 'block';
           await vid.play();
           msg.innerHTML = '<div class="muted small">Hold stregkoden foran kameraet…</div>';
           const loop = async () => {
-            if (stop) return;
+            if (my !== session) return;
             try {
               const codes = await detector.detect(vid);
               if (codes.length) { cleanup(); lookup(codes[0].rawValue); return; }
@@ -1149,11 +1155,12 @@
           };
           loop();
         } catch (e) {
+          if (my !== session) return;
           msg.innerHTML = '<div class="warn-box">Kunne ikke starte kameraet. Kamera kræver typisk, at appen åbnes via https (fx GitHub Pages) eller localhost.</div>';
         }
       });
     }
-    const cleanup = () => { stop = true; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
+    const cleanup = () => { session++; if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; };
     return cleanup;
   }
 

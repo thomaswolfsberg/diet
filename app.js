@@ -9,7 +9,7 @@
   // ================================================================
   const STORAGE_PREFIX = 'kt.';
   const SCHEMA_VERSION = 1;
-  const APP_VERSION = '1.1.0'; // Opdateres sammen med CACHE i sw.js ved hver ny version
+  const APP_VERSION = '1.2.0'; // Opdateres sammen med CACHE i sw.js ved hver ny version
 
   const NUTRIENTS = {
     kcal:      { label: 'Energi',      unit: 'kcal', d: 0 },
@@ -576,6 +576,9 @@
           <input type="number" id="wKg" step="0.1" min="20" max="400" placeholder="kg" value="" style="flex:1" inputmode="decimal">
           <button class="btn primary" data-act="save-weight">Gem</button>
         </div>
+        ${'bluetooth' in navigator
+          ? `<div class="row wrap" style="margin-top:8px"><button class="btn small" data-act="bt-scale">🔗 Forbind vægt</button></div><div id="btMsg" class="small muted" style="margin-top:6px"></div>`
+          : `<div class="note" style="margin-top:8px">Bluetooth-vægt kan kun bruges i Chrome (fx på Android).</div>`}
       </div>
 
       <div class="card">
@@ -602,6 +605,82 @@
           </div>`).join('') : '<div class="empty">Ingen vejninger endnu.</div>'}
       </div>
     `;
+  }
+
+  // ---------- Bluetooth-personvægt (fælles standard: Weight Scale Service) ----------
+  const BT_TIMEOUT_MS = 60000;
+  let btBusy = false;
+
+  // Aflæser en måling efter Bluetooth-standarden "Weight Measurement".
+  // Returnerer { kg, date } eller null, hvis målingen er ugyldig.
+  function parseWeightMeasurement(dv) {
+    if (!dv || dv.byteLength < 3) return null;
+    const flags = dv.getUint8(0);
+    const raw = dv.getUint16(1, true);
+    if (raw === 0xFFFF) return null; // vægten melder "måling mislykkedes"
+    const kg = (flags & 1) ? raw * 0.01 * 0.45359237 : raw * 0.005; // pund eller kg
+    let date = null;
+    if ((flags & 2) && dv.byteLength >= 10) {
+      const y = dv.getUint16(3, true), mo = dv.getUint8(5), d = dv.getUint8(6);
+      if (y >= 1582 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31) date = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    if (!(kg >= 20 && kg <= 400)) return null;
+    return { kg, date };
+  }
+
+  async function readBluetoothScale() {
+    const msg = html => { const el = $('#btMsg'); if (el) el.innerHTML = html; };
+    if (btBusy) return;
+    btBusy = true;
+    let device = null, timer = null, settle = null;
+    const done = () => {
+      clearTimeout(timer); clearTimeout(settle); btBusy = false;
+      try { if (device && device.gatt && device.gatt.connected) device.gatt.disconnect(); } catch (e) {}
+    };
+    try {
+      device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: ['weight_scale'] });
+    } catch (e) {
+      btBusy = false;
+      msg(e && e.name === 'NotFoundError' ? 'Ingen vægt valgt.' : '<div class="warn-box">Bluetooth kunne ikke startes. Tjek, at Bluetooth er slået til på telefonen.</div>');
+      return;
+    }
+    try {
+      msg('Forbinder til ' + esc(device.name || 'vægten') + '…');
+      const server = await device.gatt.connect();
+      let service;
+      try { service = await server.getPrimaryService('weight_scale'); }
+      catch (e) {
+        msg('<div class="warn-box">Vægten bruger ikke den fælles Bluetooth-standard for personvægte, så Diet kan ikke læse den. Indtast vægten manuelt.</div>');
+        done(); return;
+      }
+      const ch = await service.getCharacteristic('weight_measurement');
+      let last = null;
+      const apply = m => {
+        const kgEl = $('#wKg'), dEl = $('#wDate');
+        if (kgEl) {
+          kgEl.value = m.kg.toFixed(1);
+          if (dEl && m.date && m.date <= todayKey()) dEl.value = m.date;
+          const other = m.date && m.date !== todayKey() && m.date <= todayKey();
+          msg(`Aflæst <b>${fmt(m.kg, 1)} kg</b>${other ? ' (målt ' + esc(parseKey(m.date).toLocaleDateString('da-DK', { day: 'numeric', month: 'short' })) + ')' : ''}. Tryk <b>Gem</b> for at gemme.`);
+        }
+        done();
+      };
+      ch.addEventListener('characteristicvaluechanged', ev => {
+        const m = parseWeightMeasurement(ev.target.value);
+        if (!m) return;
+        last = m;
+        clearTimeout(settle);
+        settle = setTimeout(() => apply(last), 1500); // vent, hvis vægten sender flere målinger i træk
+      });
+      await ch.startNotifications();
+      msg('Forbundet. Stå på vægten, og vent, til den viser din vægt…');
+      timer = setTimeout(() => {
+        if (!last) { msg('<div class="warn-box">Ingen måling modtaget. Prøv igen, og stå på vægten lige efter, at du har trykket.</div>'); done(); }
+      }, BT_TIMEOUT_MS);
+    } catch (e) {
+      msg('<div class="warn-box">Forbindelsen til vægten mislykkedes. Prøv igen.</div>');
+      done();
+    }
   }
 
   function weightChart(ws, p) {
@@ -1392,6 +1471,7 @@
         saveData(); render(); toast('Vægt gemt – dine mål er opdateret');
         break;
       }
+      case 'bt-scale': readBluetoothScale(); break;
       case 'del-weight':
         state.data.weights = state.data.weights.filter(w => w.date !== t.dataset.date);
         saveData(); render(); break;

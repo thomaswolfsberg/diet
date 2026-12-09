@@ -9,6 +9,7 @@
   // ================================================================
   const STORAGE_PREFIX = 'kt.';
   const SCHEMA_VERSION = 1;
+  const APP_VERSION = '1.1.0'; // Opdateres sammen med CACHE i sw.js ved hver ny version
 
   const NUTRIENTS = {
     kcal:      { label: 'Energi',      unit: 'kcal', d: 0 },
@@ -818,6 +819,8 @@
           <button class="btn" data-act="import">⬆ Importér backup</button>
         </div>
       </div>
+
+      <p class="muted small" style="text-align:center;margin:4px 0 0">Diet version ${APP_VERSION}</p>
     `;
     runInstallCheck();
     wireProfileForm($('#profileForm', el), data => {
